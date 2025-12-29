@@ -1,0 +1,125 @@
+// Stream Service Database Schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Stream Type Enum
+enum StreamType {
+  LIVE       // Live RTMP streaming
+  VOD        // Video on Demand (pre-recorded)
+  RECORDING  // Recorded from live stream
+}
+
+// Stream Status Enum
+enum StreamStatus {
+  IDLE       // Stream created but not started
+  LIVE       // Currently streaming
+  ENDED      // Stream ended normally
+  CANCELLED  // Stream cancelled by user
+  FAILED     // Stream failed/disconnected
+  AVAILABLE  // VOD content available for playback
+}
+
+// Quality Preset Enum
+enum QualityPreset {
+  LOW     // 360p
+  MEDIUM  // 480p
+  HIGH    // 720p
+  ULTRA   // 1080p
+}
+
+// Streams Table
+model Stream {
+  id          String   @id @default(cuid())
+
+  // Basic Info
+  title       String
+  description String?  @db.Text
+  thumbnail   String?
+
+  // Stream Configuration
+  streamType  StreamType @default(LIVE)
+  streamKey   String   @unique @db.VarChar(64)
+  rtmpUrl     String?
+  hlsUrl      String?
+  videoUrl    String?  // For VOD: direct video file URL
+  quality     QualityPreset @default(HIGH)
+
+  // Ownership & Multi-tenancy
+  userId      String
+  tenantId    String
+
+  // Stream Status
+  status      StreamStatus @default(IDLE)
+  isPrivate   Boolean   @default(false)
+
+  // Analytics
+  viewerCount Int       @default(0)
+  peakViewers Int       @default(0)
+  totalViews  Int       @default(0)
+  duration    Int       @default(0) // Duration in seconds
+
+  // Timestamps
+  startedAt   DateTime?
+  endedAt     DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  viewers     StreamViewer[]
+  analytics   StreamAnalytics[]
+
+  @@index([userId])
+  @@index([tenantId])
+  @@index([status])
+  @@index([streamKey])
+  @@index([createdAt])
+  @@map("streams")
+}
+
+// Stream Viewers - Track who is watching
+model StreamViewer {
+  id         String   @id @default(cuid())
+  streamId   String
+  userId     String
+  tenantId   String
+
+  // Viewer Info
+  joinedAt   DateTime @default(now())
+  leftAt     DateTime?
+  duration   Int      @default(0) // Duration in seconds
+
+  // Relations
+  stream     Stream   @relation(fields: [streamId], references: [id], onDelete: Cascade)
+
+  @@index([streamId])
+  @@index([userId])
+  @@index([tenantId])
+  @@map("stream_viewers")
+}
+
+// Stream Analytics - Detailed analytics per stream
+model StreamAnalytics {
+  id            String   @id @default(cuid())
+  streamId      String
+
+  // Metrics (snapshots taken every minute)
+  timestamp     DateTime @default(now())
+  viewerCount   Int      @default(0)
+  bitrate       Int?     // Bitrate in kbps
+  framerate     Int?     // FPS
+  resolution    String?  // e.g., "1920x1080"
+
+  // Relations
+  stream        Stream   @relation(fields: [streamId], references: [id], onDelete: Cascade)
+
+  @@index([streamId])
+  @@index([timestamp])
+  @@map("stream_analytics")
+}
