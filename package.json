@@ -1,0 +1,48 @@
+{
+  "name": "streamvault-monorepo",
+  "version": "1.0.0",
+  "description": "Scalable Live Streaming Platform - Microservices Backend",
+  "private": true,
+  "workspaces": [
+    "services/*",
+    "shared/*",
+    "web"
+  ],
+  "scripts": {
+    "dev": "pnpm run --parallel dev",
+    "build": "pnpm run -r build",
+    "test": "pnpm run -r test",
+    "test:watch": "pnpm run -r test:watch",
+    "lint": "pnpm run -r lint",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
+    "docker:up": "docker-compose -f infrastructure/docker-compose.yml up -d",
+    "docker:down": "docker-compose -f infrastructure/docker-compose.yml down",
+    "docker:logs": "docker-compose -f infrastructure/docker-compose.yml logs -f",
+    "docker:ps": "docker-compose -f infrastructure/docker-compose.yml ps",
+    "db:migrate": "pnpm run --filter \"./services/*\" db:migrate",
+    "db:generate": "pnpm run --filter \"./services/*\" db:generate",
+    "db:studio": "pnpm run --filter \"./services/user-service\" db:studio",
+    "seed": "tsx scripts/seed-data/seed-all.ts",
+    "seed:users": "tsx scripts/seed-data/generate-users.ts",
+    "seed:streams": "tsx scripts/seed-data/generate-streams.ts",
+    "seed:chat": "tsx scripts/seed-data/generate-chat.ts",
+    "load-test:ws": "tsx scripts/load-testing/websocket-load.ts",
+    "load-test:api": "artillery run scripts/load-testing/artillery.yml"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.25",
+    "@types/node": "^20.10.0",
+    "prettier": "^3.1.0",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.3"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=8.0.0"
+  },
+  "packageManager": "pnpm@8.15.0",
+  "dependencies": {
+    "@nestjs/passport": "^10.0.3",
+    "passport": "^0.7.0"
+  }
+}
