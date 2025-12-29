@@ -1,0 +1,554 @@
+version: '3.8'
+
+networks:
+  streamvault-network:
+    driver: bridge
+
+volumes:
+  postgres-master-data:
+  postgres-replica1-data:
+  postgres-replica2-data:
+  redis-node1-data:
+  redis-node2-data:
+  redis-node3-data:
+  rabbitmq-data:
+  prometheus-data:
+  grafana-data:
+  hls-data:
+  jaeger-data:
+
+services:
+  # ============================================
+  # PostgreSQL Cluster
+  # ============================================
+
+  postgres-master:
+    image: postgres:15-alpine
+    container_name: streamvault-postgres-master
+    environment:
+      POSTGRES_USER: streamvault
+      POSTGRES_PASSWORD: streamvault123
+      POSTGRES_DB: streamvault
+      POSTGRES_INITDB_ARGS: "-E UTF8"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-master-data:/var/lib/postgresql/data
+      - ./docker/postgres/init-master.sh:/docker-entrypoint-initdb.d/init-master.sh
+      - ./docker/postgres/postgresql-master.conf:/etc/postgresql/postgresql.conf
+    command: postgres -c config_file=/etc/postgresql/postgresql.conf
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U streamvault"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-replica1:
+    image: postgres:15-alpine
+    container_name: streamvault-postgres-replica1
+    environment:
+      POSTGRES_USER: streamvault
+      POSTGRES_PASSWORD: streamvault123
+      PGUSER: replicator
+      PGPASSWORD: replicator123
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-replica1-data:/var/lib/postgresql/data
+      - ./docker/postgres/init-replica.sh:/docker-entrypoint-initdb.d/init-replica.sh
+    depends_on:
+      postgres-master:
+        condition: service_healthy
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U streamvault"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-replica2:
+    image: postgres:15-alpine
+    container_name: streamvault-postgres-replica2
+    environment:
+      POSTGRES_USER: streamvault
+      POSTGRES_PASSWORD: streamvault123
+      PGUSER: replicator
+      PGPASSWORD: replicator123
+    ports:
+      - "5434:5432"
+    volumes:
+      - postgres-replica2-data:/var/lib/postgresql/data
+      - ./docker/postgres/init-replica.sh:/docker-entrypoint-initdb.d/init-replica.sh
+    depends_on:
+      postgres-master:
+        condition: service_healthy
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U streamvault"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    container_name: streamvault-pgbouncer
+    environment:
+      DATABASE_URL: "postgres://streamvault:streamvault123@postgres-master:5432/streamvault"
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 1000
+      DEFAULT_POOL_SIZE: 25
+      SERVER_IDLE_TIMEOUT: 600
+      SERVER_LIFETIME: 3600
+    ports:
+      - "6432:5432"
+    depends_on:
+      postgres-master:
+        condition: service_healthy
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost", "-p", "5432"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # Redis Cluster
+  # ============================================
+
+  redis-node1:
+    image: redis:7-alpine
+    container_name: streamvault-redis-node1
+    command: redis-server --port 6379 --cluster-enabled yes --cluster-config-file nodes.conf --cluster-node-timeout 5000 --appendonly yes --appendfilename appendonly.aof
+    ports:
+      - "6379:6379"
+      - "16379:16379"
+    volumes:
+      - redis-node1-data:/data
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis-node2:
+    image: redis:7-alpine
+    container_name: streamvault-redis-node2
+    command: redis-server --port 6380 --cluster-enabled yes --cluster-config-file nodes.conf --cluster-node-timeout 5000 --appendonly yes --appendfilename appendonly.aof
+    ports:
+      - "6380:6380"
+      - "16380:16380"
+    volumes:
+      - redis-node2-data:/data
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "6380", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis-node3:
+    image: redis:7-alpine
+    container_name: streamvault-redis-node3
+    command: redis-server --port 6381 --cluster-enabled yes --cluster-config-file nodes.conf --cluster-node-timeout 5000 --appendonly yes --appendfilename appendonly.aof
+    ports:
+      - "6381:6381"
+      - "16381:16381"
+    volumes:
+      - redis-node3-data:/data
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "6381", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis-cluster-init:
+    image: redis:7-alpine
+    container_name: streamvault-redis-cluster-init
+    command: >
+      sh -c "sleep 10 &&
+             redis-cli --cluster create
+             redis-node1:6379
+             redis-node2:6380
+             redis-node3:6381
+             --cluster-replicas 0
+             --cluster-yes"
+    depends_on:
+      redis-node1:
+        condition: service_healthy
+      redis-node2:
+        condition: service_healthy
+      redis-node3:
+        condition: service_healthy
+    networks:
+      - streamvault-network
+    restart: "no"
+
+  # ============================================
+  # RabbitMQ
+  # ============================================
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: streamvault-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin123
+      RABBITMQ_DEFAULT_VHOST: /
+    ports:
+      - "5672:5672"   # AMQP port
+      - "15672:15672" # Management UI
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # Nginx-RTMP (Live Streaming)
+  # ============================================
+
+  nginx-rtmp:
+    build:
+      context: ./docker/nginx
+      dockerfile: Dockerfile
+    container_name: streamvault-nginx-rtmp
+    ports:
+      - "1935:1935"  # RTMP
+      - "8080:80"    # HLS/VOD
+    volumes:
+      - hls-data:/opt/data/hls
+      - ./storage:/app/storage:ro  # VOD storage (read-only)
+    depends_on:
+      stream-service:
+        condition: service_healthy
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ============================================
+  # Observability Stack
+  # ============================================
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: streamvault-otel-collector
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./docker/otel/config.yaml:/etc/otel-collector-config.yaml
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+      - "8888:8888"   # Prometheus metrics
+      - "8889:8889"   # Prometheus exporter
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:13133/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  jaeger:
+    image: jaegertracing/jaeger:2.3.0
+    container_name: streamvault-jaeger
+    environment:
+      SPAN_STORAGE_TYPE: memory
+      COLLECTOR_OTLP_ENABLED: "true"
+    volumes:
+      - jaeger-data:/tmp/jaeger
+    ports:
+      - "16686:16686"  # Jaeger UI
+    expose:
+      - "4317"         # OTLP gRPC (internal only)
+      - "4318"         # OTLP HTTP (internal only)
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:16687/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: streamvault-prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=30d'
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: streamvault-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin123
+      GF_INSTALL_PLUGINS: redis-datasource
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+    volumes:
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  loki:
+    image: grafana/loki:latest
+    container_name: streamvault-loki
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - ./docker/grafana/loki-config.yaml:/etc/loki/local-config.yaml
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3100/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # Microservices (To be added as they are built)
+  # ============================================
+
+  user-service:
+    build:
+      context: ..
+      dockerfile: services/user-service/Dockerfile
+    container_name: streamvault-user-service
+    environment:
+      NODE_ENV: development
+      PORT: 3010
+      API_PREFIX: api
+
+      # Database
+      DATABASE_URL: postgresql://streamvault:streamvault123@pgbouncer:5432/streamvault
+      DB_MASTER_HOST: pgbouncer
+      DB_MASTER_PORT: 5432
+      DB_REPLICA1_HOST: postgres-replica1
+      DB_REPLICA1_PORT: 5432
+      DB_REPLICA2_HOST: postgres-replica2
+      DB_REPLICA2_PORT: 5432
+
+      # Redis
+      REDIS_HOST: redis-node1
+      REDIS_PORT: 6379
+
+      # RabbitMQ
+      RABBITMQ_URL: amqp://admin:admin123@rabbitmq:5672
+      RABBITMQ_EXCHANGE: streamvault
+
+      # JWT
+      JWT_SECRET: dev-jwt-secret-change-in-production-32chars
+      JWT_REFRESH_SECRET: dev-jwt-refresh-secret-change-in-production-32chars
+      JWT_ACCESS_TOKEN_EXPIRY: 900
+      JWT_REFRESH_TOKEN_EXPIRY: 604800
+
+      # Rate Limiting
+      RATE_LIMIT_TTL: 60
+      RATE_LIMIT_MAX: 100
+
+      # CORS
+      CORS_ENABLED: true
+      CORS_ORIGINS: "*"
+      CORS_CREDENTIALS: true
+
+      # Swagger
+      SWAGGER_ENABLED: true
+      SWAGGER_TITLE: "User Service API"
+      SWAGGER_DESCRIPTION: "Authentication and User Management"
+      SWAGGER_VERSION: "1.0.0"
+      SWAGGER_PATH: api/docs
+
+      # OpenTelemetry
+      OTEL_SERVICE_NAME: user-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_SAMPLER: always_on
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+    ports:
+      - "3010:3010"
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      postgres-master:
+        condition: service_healthy
+      redis-node1:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://localhost:3010/api/health/live', (res) => { process.exit(res.statusCode === 200 ? 0 : 1); }).on('error', () => process.exit(1));\""]
+      interval: 30s
+      timeout: 3s
+      start_period: 40s
+      retries: 3
+    restart: unless-stopped
+
+  stream-service:
+    build:
+      context: ..
+      dockerfile: services/stream-service/Dockerfile
+    container_name: streamvault-stream-service
+    environment:
+      NODE_ENV: development
+      PORT: 3011
+      API_PREFIX: api
+
+      # Database
+      DATABASE_URL: postgresql://streamvault:streamvault123@pgbouncer:5432/streamvault
+      DB_MASTER_HOST: pgbouncer
+      DB_MASTER_PORT: 5432
+
+      # Redis
+      REDIS_HOST: redis-node1
+      REDIS_PORT: 6379
+
+      # RabbitMQ
+      RABBITMQ_URL: amqp://admin:admin123@rabbitmq:5672
+      RABBITMQ_EXCHANGE: streamvault
+
+      # CORS
+      CORS_ORIGIN: http://localhost:3000,http://localhost:3001
+      CORS_CREDENTIALS: true
+
+      # Swagger
+      SWAGGER_ENABLED: true
+      SWAGGER_TITLE: "Stream Service API"
+      SWAGGER_DESCRIPTION: "Live Streaming Management and RTMP Authentication"
+      SWAGGER_VERSION: "1.0.0"
+      SWAGGER_PATH: api/docs
+
+      # OpenTelemetry
+      OTEL_SERVICE_NAME: stream-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_SAMPLER: always_on
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+
+      # RTMP Configuration
+      RTMP_SERVER_HOST: nginx-rtmp
+      RTMP_SERVER_PORT: 1935
+      HLS_SERVER_HOST: nginx-rtmp
+      HLS_SERVER_PORT: 8080
+    ports:
+      - "3011:3011"
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      postgres-master:
+        condition: service_healthy
+      redis-node1:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://localhost:3011/api/health/live', (res) => { process.exit(res.statusCode === 200 ? 0 : 1); }).on('error', () => process.exit(1));\""]
+      interval: 30s
+      timeout: 3s
+      start_period: 40s
+      retries: 3
+    restart: unless-stopped
+
+  # ============================================
+  # Frontend Web Application
+  # ============================================
+
+  web-app:
+    build:
+      context: ../web/streaming-app
+      dockerfile: Dockerfile
+    container_name: streamvault-web-app
+    environment:
+      NODE_ENV: production
+      USER_SERVICE_URL: http://user-service:3010
+      STREAM_SERVICE_URL: http://stream-service:3011
+      NEXT_PUBLIC_USER_SERVICE_URL: http://localhost:3010
+      NEXT_PUBLIC_STREAM_SERVICE_URL: http://localhost:3011
+      NEXT_PUBLIC_HLS_BASE_URL: http://localhost:8080
+      NEXT_PUBLIC_OTEL_EXPORTER_URL: http://localhost:4318/v1/traces
+      OTEL_EXPORTER_OTLP_ENDPOINT: otel-collector:4317
+    ports:
+      - "3000:3000"
+    depends_on:
+      user-service:
+        condition: service_healthy
+      stream-service:
+        condition: service_healthy
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:3000 || exit 1"]
+      interval: 30s
+      timeout: 3s
+      start_period: 40s
+      retries: 3
+    restart: unless-stopped
+
+  # ============================================
+  # Load Balancer / API Gateway
+  # ============================================
+
+  nginx-lb:
+    image: nginx:alpine
+    container_name: streamvault-nginx-lb
+    volumes:
+      - ./docker/nginx/lb.conf:/etc/nginx/nginx.conf
+    ports:
+      - "8081:80"
+    networks:
+      - streamvault-network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
