@@ -1,14 +1,11 @@
 import { NodeSDK } from '@opentelemetry/sdk-node';
-import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-grpc';
-import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-grpc';
-import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
-import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { Resource } from '@opentelemetry/resources';
 import { SemanticResourceAttributes } from '@opentelemetry/semantic-conventions';
-import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
-import { ExpressInstrumentation } from '@opentelemetry/instrumentation-express';
-import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
-import { RedisInstrumentation } from '@opentelemetry/instrumentation-redis-4';
+import { trace, Span, SpanStatusCode } from '@opentelemetry/api';
+
+// Re-export Span type for consumers
+export { Span, SpanStatusCode } from '@opentelemetry/api';
 
 export interface TracerConfig {
   serviceName: string;
@@ -28,7 +25,7 @@ export function initTracer(config: TracerConfig): NodeSDK {
     serviceName,
     serviceVersion = '1.0.0',
     environment = process.env.NODE_ENV || 'development',
-    otlpEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT || 'otel-collector:4317',
+    otlpEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT || 'http://otel-collector:4318',
   } = config;
 
   // Create resource with service information
@@ -38,39 +35,24 @@ export function initTracer(config: TracerConfig): NodeSDK {
     [SemanticResourceAttributes.DEPLOYMENT_ENVIRONMENT]: environment,
   });
 
-  // Trace exporter
+  // Trace exporter (HTTP) - more reliable than gRPC
+  const tracesUrl = `${otlpEndpoint}/v1/traces`;
+  console.log(`[OTEL] Configuring HTTP trace exporter with endpoint: ${tracesUrl}`);
   const traceExporter = new OTLPTraceExporter({
-    url: otlpEndpoint,
+    url: tracesUrl,
   });
 
-  // Metric exporter
-  const metricExporter = new OTLPMetricExporter({
-    url: otlpEndpoint,
-  });
+  // Initialize SDK (without auto-instrumentation - using manual spans)
+  console.log(`[OTEL] Initializing NodeSDK for service: ${serviceName} (manual tracing mode)`);
 
-  // Initialize SDK
   sdk = new NodeSDK({
     resource,
     traceExporter,
-    instrumentations: [
-      getNodeAutoInstrumentations({
-        '@opentelemetry/instrumentation-fs': {
-          enabled: false, // Disable fs instrumentation (too noisy)
-        },
-      }),
-      new HttpInstrumentation({
-        ignoreIncomingPaths: ['/health', '/metrics'],
-      }),
-      new ExpressInstrumentation(),
-      new PgInstrumentation({
-        enhancedDatabaseReporting: true,
-      }),
-      new RedisInstrumentation(),
-    ],
   });
 
   // Start the SDK
   sdk.start();
+  console.log(`[OTEL] NodeSDK started successfully`);
 
   // Graceful shutdown
   process.on('SIGTERM', () => {
@@ -91,4 +73,29 @@ export function getTracer() {
     throw new Error('Tracer not initialized. Call initTracer() first.');
   }
   return sdk;
+}
+
+// Helper function to create and manage spans
+export function createSpan(spanName: string, callback: (span: Span) => Promise<any> | any) {
+  const tracer = trace.getTracer('default');
+  const span = tracer.startSpan(spanName);
+
+  const executeCallback = async () => {
+    try {
+      const result = await callback(span);
+      span.setStatus({ code: SpanStatusCode.OK });
+      return result;
+    } catch (error) {
+      span.setStatus({
+        code: SpanStatusCode.ERROR,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      span.recordException(error as Error);
+      throw error;
+    } finally {
+      span.end();
+    }
+  };
+
+  return executeCallback();
 }
