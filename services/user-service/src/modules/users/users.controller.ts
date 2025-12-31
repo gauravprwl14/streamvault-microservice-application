@@ -19,6 +19,7 @@ import {
 import { CurrentUser, JwtAuthGuard } from '@streamvault/common';
 import { UsersService } from './users.service';
 import { UpdateUserDto, UserResponseDto } from './dto';
+import { createSpan } from '@streamvault/telemetry';
 
 @ApiTags('users')
 @ApiBearerAuth()
@@ -39,7 +40,12 @@ export class UsersController {
     description: 'Unauthorized',
   })
   async getMe(@CurrentUser('id') userId: string): Promise<UserResponseDto> {
-    return this.usersService.findMe(userId);
+    return createSpan('GET /users/me', async (span) => {
+      span.setAttribute('user.id', userId);
+      const result = await this.usersService.findMe(userId);
+      span.setAttribute('user.email', result.email);
+      return result;
+    });
   }
 
   @Get(':id')
