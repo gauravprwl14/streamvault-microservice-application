@@ -44,16 +44,16 @@ scrape_configs:
     static_configs:
       - targets: ['rabbitmq:15692']
 
-  # Microservices (to be added as they are built)
+  # Microservices
   - job_name: 'user-service'
+    metrics_path: '/api/metrics'
     static_configs:
-      - targets: []
-        # - targets: ['user-service:9464']
+      - targets: ['user-service:3010']
 
   - job_name: 'stream-service'
+    metrics_path: '/api/metrics'
     static_configs:
-      - targets: []
-        # - targets: ['stream-service:9464']
+      - targets: ['stream-service:3011']
 
   - job_name: 'chat-service'
     static_configs:
