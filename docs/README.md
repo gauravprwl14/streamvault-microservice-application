@@ -50,6 +50,14 @@ Welcome to the StreamVault documentation! This directory contains comprehensive 
   - Development vs production workflows
   - Troubleshooting restart issues
 
+- **[Load Testing Plan](./load-testing-plan.md)**
+  - Current system readiness assessment
+  - Observability stack setup (Prometheus, Grafana, Jaeger)
+  - Dashboard specifications for monitoring
+  - Load testing strategy (6 phases)
+  - Database read/write verification methods
+  - Tool recommendations (k6, JMeter, Locust)
+
 ## 🔧 Quick Reference
 
 ### Essential Commands
