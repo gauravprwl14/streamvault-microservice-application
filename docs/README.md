@@ -58,6 +58,26 @@ Welcome to the StreamVault documentation! This directory contains comprehensive 
   - Database read/write verification methods
   - Tool recommendations (k6, JMeter, Locust)
 
+### Monitoring & Observability
+
+- **[Monitoring Infrastructure](./monitoring-infrastructure.md)**
+  - OpenTelemetry SDK 2.0 setup and configuration
+  - Auto-instrumentation for HTTP, Express, PostgreSQL, Redis
+  - Traces, metrics, and logs pipeline architecture
+  - OTEL Collector configuration
+  - Pino structured logging with trace correlation
+  - Grafana dashboard setup and usage
+
+### Project Management
+
+- **[Implementation Task Tracker](./implementation-tracker.md)**
+  - Overall project progress (19% complete)
+  - Module-based task breakdown
+  - Feature-level tracking with percentages
+  - Granular task status and descriptions
+  - Next steps and priorities
+  - Success criteria and metrics
+
 ## 🔧 Quick Reference
 
 ### Essential Commands
@@ -221,6 +241,6 @@ When adding new documentation:
 
 ---
 
-**Last Updated**: 2024-12-29
+**Last Updated**: 2026-01-18
 
 For questions or issues, please check the [main README](../README.md) or create an issue.

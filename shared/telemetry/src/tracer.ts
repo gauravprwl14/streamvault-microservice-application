@@ -1,8 +1,12 @@
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
-import { Resource } from '@opentelemetry/resources';
-import { SemanticResourceAttributes } from '@opentelemetry/semantic-conventions';
+import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
+import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
+import { resourceFromAttributes } from '@opentelemetry/resources';
+import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION, SEMRESATTRS_DEPLOYMENT_ENVIRONMENT } from '@opentelemetry/semantic-conventions';
 import { trace, Span, SpanStatusCode } from '@opentelemetry/api';
+import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
+import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 
 // Re-export Span type for consumers
 export { Span, SpanStatusCode } from '@opentelemetry/api';
@@ -29,10 +33,10 @@ export function initTracer(config: TracerConfig): NodeSDK {
   } = config;
 
   // Create resource with service information
-  const resource = new Resource({
-    [SemanticResourceAttributes.SERVICE_NAME]: serviceName,
-    [SemanticResourceAttributes.SERVICE_VERSION]: serviceVersion,
-    [SemanticResourceAttributes.DEPLOYMENT_ENVIRONMENT]: environment,
+  const resource = resourceFromAttributes({
+    [ATTR_SERVICE_NAME]: serviceName,
+    [ATTR_SERVICE_VERSION]: serviceVersion,
+    [SEMRESATTRS_DEPLOYMENT_ENVIRONMENT]: environment,
   });
 
   // Trace exporter (HTTP) - more reliable than gRPC
@@ -42,12 +46,49 @@ export function initTracer(config: TracerConfig): NodeSDK {
     url: tracesUrl,
   });
 
-  // Initialize SDK (without auto-instrumentation - using manual spans)
-  console.log(`[OTEL] Initializing NodeSDK for service: ${serviceName} (manual tracing mode)`);
+  // Metrics exporter (HTTP)
+  const metricsUrl = `${otlpEndpoint}/v1/metrics`;
+  console.log(`[OTEL] Configuring HTTP metrics exporter with endpoint: ${metricsUrl}`);
+  const metricReader = new PeriodicExportingMetricReader({
+    exporter: new OTLPMetricExporter({
+      url: metricsUrl,
+    }),
+    exportIntervalMillis: 15000, // Export every 15 seconds (match Prometheus scrape interval)
+  });
+
+  // Logs exporter (HTTP)
+  const logsUrl = `${otlpEndpoint}/v1/logs`;
+  console.log(`[OTEL] Configuring HTTP logs exporter with endpoint: ${logsUrl}`);
+  const logExporter = new OTLPLogExporter({
+    url: logsUrl,
+  });
+
+  // Initialize SDK with auto-instrumentation
+  console.log(`[OTEL] Initializing NodeSDK for service: ${serviceName} (auto-instrumentation mode)`);
 
   sdk = new NodeSDK({
     resource,
     traceExporter,
+    metricReader,
+    logRecordProcessor: logExporter as any, // Type mismatch in SDK 2.0, but works at runtime
+    instrumentations: [
+      getNodeAutoInstrumentations({
+        // Disable file system instrumentation (too noisy)
+        '@opentelemetry/instrumentation-fs': { enabled: false },
+        // Enable HTTP instrumentation
+        '@opentelemetry/instrumentation-http': { enabled: true },
+        // Enable Express instrumentation
+        '@opentelemetry/instrumentation-express': { enabled: true },
+        // Enable PostgreSQL instrumentation
+        '@opentelemetry/instrumentation-pg': { enabled: true },
+        // Enable Redis instrumentation
+        '@opentelemetry/instrumentation-redis': { enabled: true },
+        // Enable NestJS instrumentation
+        '@opentelemetry/instrumentation-nestjs-core': { enabled: true },
+        // Enable Pino instrumentation for log correlation
+        '@opentelemetry/instrumentation-pino': { enabled: true },
+      }),
+    ],
   });
 
   // Start the SDK
