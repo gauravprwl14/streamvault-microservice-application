@@ -17,6 +17,13 @@ export const validationSchema = Joi.object({
   REDIS_HOST: Joi.string().default('redis-node1'),
   REDIS_PORT: Joi.number().default(6379),
   REDIS_PASSWORD: Joi.string().optional(),
+  REDIS_NODE1_HOST: Joi.string().default('redis-node1'),
+  REDIS_NODE1_PORT: Joi.number().default(6379),
+  REDIS_NODE2_HOST: Joi.string().default('redis-node2'),
+  REDIS_NODE2_PORT: Joi.number().default(6380),
+  REDIS_NODE3_HOST: Joi.string().default('redis-node3'),
+  REDIS_NODE3_PORT: Joi.number().default(6381),
+  REDIS_KEY_PREFIX: Joi.string().default('streamvault:'),
 
   // RabbitMQ
   RABBITMQ_URL: Joi.string().required(),
