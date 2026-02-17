@@ -12,8 +12,16 @@ export class MetricsController {
   @Public()
   @Get()
   async getMetrics(@Res() res: Response): Promise<void> {
-    const metrics = await this.metricsService.getMetrics();
+    // Metrics are now exported via OpenTelemetry Collector
+    // Prometheus scrapes from: http://otel-collector:8889/metrics
     res.setHeader('Content-Type', 'text/plain; version=0.0.4');
-    res.send(metrics);
+    res.send(`# DEPRECATED: Direct metrics endpoint
+# Metrics are now exported via OpenTelemetry Collector
+# Please scrape from: http://otel-collector:8889/metrics
+#
+# This service exports metrics using OpenTelemetry SDK 2.0
+# All metrics are automatically collected and exported to OTEL Collector
+# Then made available in Prometheus format at the collector's endpoint
+`);
   }
 }

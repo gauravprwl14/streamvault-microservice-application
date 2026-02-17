@@ -1,197 +1,143 @@
 import { metrics, ValueType } from '@opentelemetry/api';
+import type { Counter, Histogram, UpDownCounter, ObservableGauge, Meter } from '@opentelemetry/api';
 
-// Get meter for creating metrics
-const meter = metrics.getMeter('streamvault-metrics', '1.0.0');
-
-// ==========================================
-// Counters
-// ==========================================
-
-export const httpRequestsTotal = meter.createCounter('http_requests_total', {
-  description: 'Total number of HTTP requests',
-  valueType: ValueType.INT,
-});
-
-export const streamStartedTotal = meter.createCounter('stream_started_total', {
-  description: 'Total number of streams started',
-  valueType: ValueType.INT,
-});
-
-export const streamEndedTotal = meter.createCounter('stream_ended_total', {
-  description: 'Total number of streams ended',
-  valueType: ValueType.INT,
-});
-
-export const chatMessagesSentTotal = meter.createCounter('chat_messages_sent_total', {
-  description: 'Total number of chat messages sent',
-  valueType: ValueType.INT,
-});
-
-export const chatMessagesFailedTotal = meter.createCounter('chat_messages_failed_total', {
-  description: 'Total number of failed chat messages',
-  valueType: ValueType.INT,
-});
-
-export const websocketConnectionsTotal = meter.createCounter('websocket_connections_total', {
-  description: 'Total number of WebSocket connections',
-  valueType: ValueType.INT,
-});
-
-export const websocketDisconnectionsTotal = meter.createCounter('websocket_disconnections_total', {
-  description: 'Total number of WebSocket disconnections',
-  valueType: ValueType.INT,
-});
-
-export const authAttemptsTotal = meter.createCounter('auth_attempts_total', {
-  description: 'Total number of authentication attempts',
-  valueType: ValueType.INT,
-});
-
-export const authFailuresTotal = meter.createCounter('auth_failures_total', {
-  description: 'Total number of authentication failures',
-  valueType: ValueType.INT,
-});
-
-// ==========================================
-// Gauges (Asynchronous)
-// ==========================================
-
-export const websocketConnectionsActive = meter.createObservableGauge('websocket_connections_active', {
-  description: 'Number of active WebSocket connections',
-  valueType: ValueType.INT,
-});
-
-export const streamViewerCount = meter.createObservableGauge('stream_viewer_count', {
-  description: 'Current viewer count per stream',
-  valueType: ValueType.INT,
-});
-
-export const databaseConnectionsActive = meter.createObservableGauge('database_connections_active', {
-  description: 'Number of active database connections',
-  valueType: ValueType.INT,
-});
-
-export const redisConnectionsActive = meter.createObservableGauge('redis_connections_active', {
-  description: 'Number of active Redis connections',
-  valueType: ValueType.INT,
-});
-
-// ==========================================
-// Histograms
-// ==========================================
-
-export const httpRequestDuration = meter.createHistogram('http_request_duration_seconds', {
-  description: 'HTTP request duration in seconds',
-  valueType: ValueType.DOUBLE,
-  unit: 's',
-});
-
-export const messageProcessingDuration = meter.createHistogram('message_processing_duration_seconds', {
-  description: 'Message processing duration in seconds',
-  valueType: ValueType.DOUBLE,
-  unit: 's',
-});
-
-export const dbQueryDuration = meter.createHistogram('db_query_duration_seconds', {
-  description: 'Database query duration in seconds',
-  valueType: ValueType.DOUBLE,
-  unit: 's',
-});
-
-export const cacheOperationDuration = meter.createHistogram('cache_operation_duration_seconds', {
-  description: 'Cache operation duration in seconds',
-  valueType: ValueType.DOUBLE,
-  unit: 's',
-});
-
-// ==========================================
-// Helper Functions
-// ==========================================
+export interface MetricsConfig {
+  serviceName: string;
+  version?: string;
+}
 
 /**
- * Record HTTP request
+ * Create a Meter for a service
+ * 
+ * OpenTelemetry Meter is used to create and manage metrics instruments.
+ * Unlike prom-client, OTEL metrics are automatically exported via the SDK.
  */
-export function recordHttpRequest(method: string, route: string, statusCode: number, duration: number) {
-  httpRequestsTotal.add(1, {
-    method,
-    route,
-    status: statusCode.toString(),
-  });
+export function createMeter(config: MetricsConfig): Meter {
+  const { serviceName, version = '1.0.0' } = config;
+  return metrics.getMeter(serviceName, version);
+}
 
-  httpRequestDuration.record(duration / 1000, {
-    method,
-    route,
-    status: statusCode.toString(),
+/**
+ * Create a Counter metric
+ * 
+ * Counter is a monotonically increasing value (never decreases).
+ * Used for: request counts, error counts, events
+ * 
+ * Example: httpRequestsTotal, userRegistrationsTotal
+ */
+export function createCounter(
+  meter: Meter,
+  name: string,
+  description: string,
+  unit: string = '1'
+): Counter {
+  return meter.createCounter(name, {
+    description,
+    unit,
+    valueType: ValueType.INT,
   });
 }
 
 /**
- * Record stream event
+ * Create a Histogram metric
+ * 
+ * Histogram records distributions of values (e.g., latencies, sizes).
+ * Automatically creates buckets for percentile calculations.
+ * 
+ * Example: httpRequestDuration, dbQueryDuration
  */
-export function recordStreamStart(streamId: string, userId: string) {
-  streamStartedTotal.add(1, {
-    streamId,
-    userId,
-  });
-}
-
-export function recordStreamEnd(streamId: string, userId: string, duration: number) {
-  streamEndedTotal.add(1, {
-    streamId,
-    userId,
+export function createHistogram(
+  meter: Meter,
+  name: string,
+  description: string,
+  unit: string = 'ms'
+): Histogram {
+  return meter.createHistogram(name, {
+    description,
+    unit,
+    valueType: ValueType.DOUBLE,
   });
 }
 
 /**
- * Record chat message
+ * Create an UpDownCounter (Gauge-like metric)
+ * 
+ * UpDownCounter can increase or decrease.
+ * Used for: active connections, queue sizes, in-flight requests
+ * 
+ * Example: activeStreams, concurrentViewers, activeConnections
+ * 
+ * Note: OTEL doesn't have a direct "Gauge" equivalent. Use UpDownCounter
+ * for values that go up and down, or ObservableGauge for callback-based values.
  */
-export function recordChatMessage(streamId: string, userId: string, success: boolean) {
-  if (success) {
-    chatMessagesSentTotal.add(1, { streamId, userId });
-  } else {
-    chatMessagesFailedTotal.add(1, { streamId, userId });
+export function createUpDownCounter(
+  meter: Meter,
+  name: string,
+  description: string,
+  unit: string = '1'
+): UpDownCounter {
+  return meter.createUpDownCounter(name, {
+    description,
+    unit,
+    valueType: ValueType.INT,
+  });
+}
+
+/**
+ * Create an Observable Gauge (Callback-based metric)
+ *
+ * Observable Gauge is set via a callback function that's periodically invoked.
+ * Use for: current memory usage, CPU percentage, queue depth
+ *
+ * Note: In OTEL, callback is registered separately via addBatchObservableCallback
+ * or by passing it in the options. For simpler usage, use UpDownCounter instead.
+ *
+ * Example:
+ * ```typescript
+ * const gauge = createObservableGauge(meter, 'memory_usage_bytes', 'Current memory usage');
+ * // Register callback separately if needed
+ * ```
+ */
+export function createObservableGauge(
+  meter: Meter,
+  name: string,
+  description: string,
+  unit: string = '1'
+): ObservableGauge {
+  return meter.createObservableGauge(name, {
+    description,
+    unit,
+    valueType: ValueType.DOUBLE,
+  });
+}
+
+/**
+ * Helper to record histogram with duration tracking
+ * 
+ * @param histogram The histogram metric
+ * @param attributes Labels/tags for the metric
+ * @param callback The function to measure
+ * @returns The callback result
+ */
+export async function recordDuration<T>(
+  histogram: Histogram,
+  attributes: Record<string, string>,
+  callback: () => Promise<T> | T
+): Promise<T> {
+  const startTime = Date.now();
+  try {
+    const result = await callback();
+    const duration = Date.now() - startTime;
+    histogram.record(duration, attributes);
+    return result;
+  } catch (error) {
+    const duration = Date.now() - startTime;
+    histogram.record(duration, { ...attributes, error: 'true' });
+    throw error;
   }
 }
 
 /**
- * Record WebSocket connection
+ * Re-export OTEL types for convenience
  */
-export function recordWebSocketConnection(userId: string) {
-  websocketConnectionsTotal.add(1, { userId });
-}
-
-export function recordWebSocketDisconnection(userId: string, reason: string) {
-  websocketDisconnectionsTotal.add(1, { userId, reason });
-}
-
-/**
- * Record authentication attempt
- */
-export function recordAuthAttempt(success: boolean, method: string = 'password') {
-  authAttemptsTotal.add(1, { method, success: success.toString() });
-
-  if (!success) {
-    authFailuresTotal.add(1, { method });
-  }
-}
-
-/**
- * Record database query
- */
-export function recordDbQuery(operation: string, table: string, duration: number, success: boolean) {
-  dbQueryDuration.record(duration / 1000, {
-    operation,
-    table,
-    success: success.toString(),
-  });
-}
-
-/**
- * Record cache operation
- */
-export function recordCacheOperation(operation: string, hit: boolean, duration: number) {
-  cacheOperationDuration.record(duration / 1000, {
-    operation,
-    hit: hit.toString(),
-  });
-}
+export type { Counter, Histogram, UpDownCounter, ObservableGauge, Meter } from '@opentelemetry/api';

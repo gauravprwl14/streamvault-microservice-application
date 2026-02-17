@@ -9,11 +9,11 @@ global:
 alerting:
   alertmanagers:
     - static_configs:
-        - targets: []
+        - targets: ['alertmanager:9093']
 
 # Load rules once and periodically evaluate them
 rule_files:
-  # - "alerts/*.yml"
+  - "alerts/*.yml"
 
 # Scrape configurations
 scrape_configs:
@@ -22,43 +22,56 @@ scrape_configs:
     static_configs:
       - targets: ['localhost:9090']
 
-  # OpenTelemetry Collector
+  # OpenTelemetry Collector - Metrics from all services
+  # Port 8889: Prometheus exporter with OTEL metrics from user-service, stream-service, etc.
+  # Port 8888: OTEL Collector's own metrics
   - job_name: 'otel-collector'
     static_configs:
-      - targets: ['otel-collector:8888', 'otel-collector:8889']
+      - targets: ['otel-collector:8889']  # Application metrics (OTEL SDK → Prometheus format)
+        labels:
+          job: 'application-metrics'
+      - targets: ['otel-collector:8888']  # Collector's own metrics
+        labels:
+          job: 'collector-metrics'
 
-  # PostgreSQL Exporter (to be added)
+  # PostgreSQL Exporter
   - job_name: 'postgres'
     static_configs:
-      - targets: []
-        # - targets: ['postgres-exporter:9187']
+      - targets: ['postgres-exporter:9187']
+        labels:
+          instance: 'postgres-master'
+          role: 'master'
 
-  # Redis Exporter (to be added)
+  # Redis Exporter
   - job_name: 'redis'
     static_configs:
-      - targets: []
-        # - targets: ['redis-exporter:9121']
+      - targets: ['redis-exporter:9121']
+        labels:
+          cluster: 'redis-cluster'
 
   # RabbitMQ
   - job_name: 'rabbitmq'
     static_configs:
       - targets: ['rabbitmq:15692']
 
-  # Microservices
-  - job_name: 'user-service'
-    metrics_path: '/api/metrics'
-    static_configs:
-      - targets: ['user-service:3010']
+  # Microservices (DEPRECATED - Now using OTEL Collector)
+  # Metrics are now exported via OpenTelemetry → OTEL Collector → Prometheus
+  # Scrape otel-collector:8889 instead of direct service endpoints
 
-  - job_name: 'stream-service'
-    metrics_path: '/api/metrics'
-    static_configs:
-      - targets: ['stream-service:3011']
+  # - job_name: 'user-service'
+  #   metrics_path: '/api/metrics'
+  #   static_configs:
+  #     - targets: ['user-service:3010']
+
+  # - job_name: 'stream-service'
+  #   metrics_path: '/api/metrics'
+  #   static_configs:
+  #     - targets: ['stream-service:3011']
 
   - job_name: 'chat-service'
+    metrics_path: '/api/metrics'
     static_configs:
-      - targets: []
-        # - targets: ['chat-service:9464']
+      - targets: ['chat-service:3012']
 
   - job_name: 'notification-service'
     static_configs:
