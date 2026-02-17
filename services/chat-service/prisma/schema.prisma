@@ -1,0 +1,83 @@
+// Prisma schema for Chat Service
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Chat message model
+model ChatMessage {
+  id        String      @id @default(uuid())
+  streamId  String      @map("stream_id")
+  userId    String      @map("user_id")
+  username  String
+  content   String
+  type      MessageType @default(CHAT)
+  metadata  Json?       // For emotes, mentions, etc.
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  @@index([streamId, createdAt])
+  @@index([userId])
+  @@map("chat_messages")
+}
+
+// Chat ban model (for moderation)
+model ChatBan {
+  id        String    @id @default(uuid())
+  streamId  String    @map("stream_id")
+  userId    String    @map("user_id")
+  bannedBy  String    @map("banned_by")
+  reason    String?
+  expiresAt DateTime? @map("expires_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  isActive  Boolean   @default(true) @map("is_active")
+
+  @@unique([streamId, userId])
+  @@index([streamId, isActive])
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("chat_bans")
+}
+
+// Chat room settings (per-stream configuration)
+model ChatRoomSettings {
+  id                String   @id @default(uuid())
+  streamId          String   @unique @map("stream_id")
+  slowModeEnabled   Boolean  @default(false) @map("slow_mode_enabled")
+  slowModeInterval  Int      @default(3) @map("slow_mode_interval") // seconds
+  subscriberOnly    Boolean  @default(false) @map("subscriber_only")
+  emoteOnlyMode     Boolean  @default(false) @map("emote_only_mode")
+  followerOnlyMode  Boolean  @default(false) @map("follower_only_mode")
+  followerMinAge    Int      @default(0) @map("follower_min_age") // minutes
+  maxMessageLength  Int      @default(500) @map("max_message_length")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@map("chat_room_settings")
+}
+
+// Blocked words (for profanity filter)
+model BlockedWord {
+  id        String   @id @default(uuid())
+  word      String   @unique
+  isRegex   Boolean  @default(false) @map("is_regex")
+  severity  Int      @default(1) // 1 = warn, 2 = timeout, 3 = ban
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([word])
+  @@map("blocked_words")
+}
+
+// Chat message type enum
+enum MessageType {
+  CHAT        // Regular chat message
+  SYSTEM      // System message (join, leave, etc.)
+  EMOTE       // Emote-only message
+  ANNOUNCEMENT // Broadcaster announcement
+  WHISPER     // Private message (not stored normally)
+  MODERATION  // Moderation action message
+}

@@ -2,6 +2,7 @@ import { Controller, Get } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { Public } from '@streamvault/common';
 import { HealthService } from './health.service';
+import { createSpan } from '@streamvault/telemetry';
 
 @ApiTags('Health')
 @Controller('health')
@@ -12,7 +13,11 @@ export class HealthController {
   @Get()
   @ApiOperation({ summary: 'Get service health status' })
   async check() {
-    return this.healthService.check();
+    return createSpan('GET /health', async (span) => {
+      const result = await this.healthService.check();
+      span.setAttribute('health.status', result.status);
+      return result;
+    });
   }
 
   @Get('ready')

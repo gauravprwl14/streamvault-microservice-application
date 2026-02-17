@@ -48,6 +48,10 @@ COPY services/stream-service/package.json ./services/stream-service/
 # Install all dependencies (prisma is in devDependencies)
 RUN pnpm install --frozen-lockfile
 
+# Copy built shared packages from builder to overwrite the rebuilt ones
+COPY --from=builder /app/shared/telemetry/dist ./shared/telemetry/dist
+COPY --from=builder /app/shared/common/dist ./shared/common/dist
+
 # Copy built application from builder
 COPY --from=builder /app/services/stream-service/dist ./services/stream-service/dist
 COPY --from=builder /app/services/stream-service/prisma ./services/stream-service/prisma

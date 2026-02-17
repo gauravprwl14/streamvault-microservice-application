@@ -6,6 +6,10 @@ receivers:
       http:
         endpoint: 0.0.0.0:4318
 
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
 processors:
   batch:
     timeout: 10s
@@ -25,7 +29,7 @@ processors:
 exporters:
   # Jaeger for traces
   otlp/jaeger:
-    endpoint: jaeger:4317
+    endpoint: streamvault-jaeger:4317
     tls:
       insecure: true
 
@@ -47,6 +51,8 @@ exporters:
     sampling_thereafter: 200
 
 service:
+  extensions: [health_check]
+
   pipelines:
     traces:
       receivers: [otlp]
@@ -61,7 +67,7 @@ service:
     logs:
       receivers: [otlp]
       processors: [memory_limiter, batch, resource]
-      exporters: [debug]
+      exporters: [otlphttp/loki, debug]
 
   telemetry:
     logs:

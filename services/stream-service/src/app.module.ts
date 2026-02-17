@@ -6,6 +6,7 @@ import { HealthModule } from './modules/health/health.module';
 import { StreamModule } from './modules/stream/stream.module';
 import { RtmpModule } from './modules/rtmp/rtmp.module';
 import { VodModule } from './modules/vod/vod.module';
+import { MetricsModule } from './modules/metrics/metrics.module';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { VodModule } from './modules/vod/vod.module';
     StreamModule,
     RtmpModule,
     VodModule,
+    MetricsModule,
   ],
 })
 export class AppModule {}

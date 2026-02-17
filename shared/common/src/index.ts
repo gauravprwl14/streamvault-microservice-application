@@ -23,3 +23,6 @@ export * from './types';
 
 // Constants
 export * from './constants/error-codes';
+
+// Redis
+export * from './redis';

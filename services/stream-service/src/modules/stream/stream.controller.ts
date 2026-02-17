@@ -15,6 +15,7 @@ import { CreateStreamDto } from './dto/create-stream.dto';
 import { UpdateStreamDto } from './dto/update-stream.dto';
 import { JwtAuthGuard, Public } from '@streamvault/common';
 import { StreamStatus } from '@prisma/client';
+import { createSpan } from '@streamvault/telemetry';
 
 @ApiTags('Streams')
 @Controller('streams')
@@ -44,12 +45,22 @@ export class StreamController {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
-    return this.streamService.findAll({
-      userId,
-      tenantId,
-      status,
-      limit: limit ? parseInt(limit) : undefined,
-      offset: offset ? parseInt(offset) : undefined,
+    return createSpan('GET /streams', async (span) => {
+      if (userId) span.setAttribute('query.userId', userId);
+      if (tenantId) span.setAttribute('query.tenantId', tenantId);
+      if (status) span.setAttribute('query.status', status);
+
+      const result = await this.streamService.findAll({
+        userId,
+        tenantId,
+        status,
+        limit: limit ? parseInt(limit) : undefined,
+        offset: offset ? parseInt(offset) : undefined,
+      });
+
+      span.setAttribute('result.count', result.streams.length);
+      span.setAttribute('result.total', result.total);
+      return result;
     });
   }
 
@@ -57,7 +68,13 @@ export class StreamController {
   @Public()
   @ApiOperation({ summary: 'Get stream by ID' })
   findOne(@Param('id') id: string) {
-    return this.streamService.findOne(id);
+    return createSpan('GET /streams/:id', async (span) => {
+      span.setAttribute('stream.id', id);
+      const result = await this.streamService.findOne(id);
+      span.setAttribute('stream.key', result.streamKey);
+      span.setAttribute('stream.status', result.status);
+      return result;
+    });
   }
 
   @Patch(':id')
@@ -98,13 +115,25 @@ export class StreamController {
   @Public()
   @ApiOperation({ summary: 'Join stream (increment viewer count)' })
   async joinStream(@Param('id') id: string, @Query('userId') userId?: string) {
-    return this.streamService.incrementViewers(id, userId);
+    return createSpan('POST /streams/:id/viewers/join', async (span) => {
+      span.setAttribute('stream.id', id);
+      if (userId) span.setAttribute('user.id', userId);
+      const result = await this.streamService.incrementViewers(id, userId);
+      span.setAttribute('stream.viewerCount', result.viewerCount);
+      return result;
+    });
   }
 
   @Post(':id/viewers/leave')
   @Public()
   @ApiOperation({ summary: 'Leave stream (decrement viewer count)' })
   async leaveStream(@Param('id') id: string, @Query('userId') userId?: string) {
-    return this.streamService.decrementViewers(id, userId);
+    return createSpan('POST /streams/:id/viewers/leave', async (span) => {
+      span.setAttribute('stream.id', id);
+      if (userId) span.setAttribute('user.id', userId);
+      const result = await this.streamService.decrementViewers(id, userId);
+      span.setAttribute('stream.viewerCount', result.viewerCount);
+      return result;
+    });
   }
 }

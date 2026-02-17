@@ -1,17 +1,17 @@
+// CRITICAL: Import instrumentation FIRST before any other modules
+// This ensures OpenTelemetry auto-instrumentation hooks into HTTP/Express
+import './instrumentation';
+
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
-import { initTracer } from '@streamvault/telemetry';
 import { AllExceptionsFilter, TransformInterceptor, LoggingInterceptor } from '@streamvault/common';
 
 async function bootstrap() {
-  // Initialize OpenTelemetry
-  const serviceName = process.env.OTEL_SERVICE_NAME || 'user-service';
-  initTracer({ serviceName });
-
   // Create logger
+  const serviceName = process.env.OTEL_SERVICE_NAME || 'user-service';
   const logger = new Logger(serviceName);
 
   // Create NestJS application
