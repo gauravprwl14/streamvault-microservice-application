@@ -37,6 +37,12 @@ if ! curl -s http://localhost:3011/api/health > /dev/null; then
     exit 1
 fi
 
+if ! curl -s http://localhost:3012/api/health > /dev/null; then
+    echo -e "${RED}Error: Chat Service is not running${NC}"
+    echo -e "${YELLOW}Please start services: cd infrastructure && podman-compose up -d${NC}"
+    exit 1
+fi
+
 echo -e "${GREEN}✓ Services are running${NC}"
 echo ""
 
@@ -71,7 +77,9 @@ run_test() {
 run_test "1. Authentication Load Test" "auth-load-test.js" 30
 run_test "2. Read-Heavy Load Test (Database Replicas)" "stream-read-test.js" 60
 run_test "3. Write-Heavy Load Test (Database Master)" "stream-write-test.js" 60
-run_test "4. Mixed Workload Test (Production Simulation)" "mixed-workload-test.js" 0
+run_test "4. Mixed Workload Test (Production Simulation)" "mixed-workload-test.js" 60
+run_test "5. Chat WebSocket Load Test" "chat-websocket-test.js" 60
+run_test "6. Chat HTTP API Load Test" "chat-http-test.js" 0
 
 echo -e "${BLUE}========================================${NC}"
 echo -e "${GREEN}All load tests completed!${NC}"

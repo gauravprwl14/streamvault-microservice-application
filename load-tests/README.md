@@ -1,6 +1,6 @@
 # StreamVault Load Testing Suite
 
-Comprehensive load testing scripts using k6 to test the StreamVault platform's performance, scalability, and database replication.
+Comprehensive load testing scripts using k6 to test the StreamVault platform's performance, scalability, database replication, and WebSocket communications.
 
 ## Prerequisites
 
@@ -118,6 +118,58 @@ k6 run stream-write-test.js
 **Run**:
 ```bash
 k6 run mixed-workload-test.js
+```
+
+### 5. Chat WebSocket Load Test (`chat-websocket-test.js`)
+**Purpose**: Tests real-time chat WebSocket connections and message throughput.
+
+**Stages**:
+- Ramp up to 10 users (30s)
+- Ramp up to 50 users (1 min)
+- Ramp up to 100 users (2 min)
+- Sustain 100 users (2 min)
+- Spike to 200 users (1 min)
+- Sustain spike (2 min)
+- Ramp down (1 min)
+
+**What it tests**:
+- Concurrent WebSocket connections
+- Message sending/receiving
+- Room join/leave operations
+- Typing indicators
+- Connection duration and stability
+- Redis pub/sub for horizontal scaling
+
+**Run**:
+```bash
+k6 run chat-websocket-test.js
+```
+
+**Monitor in Grafana**:
+- Dashboard: "Application Performance"
+- Check: WebSocket connections, message rates, chat latency
+
+### 6. Chat HTTP API Load Test (`chat-http-test.js`)
+**Purpose**: Tests chat service REST API endpoints.
+
+**Stages**:
+- Ramp up to 20 users (30s)
+- Ramp up to 50 users (1 min)
+- Sustain 100 users (2 min)
+- Spike to 150 users (1 min)
+- Sustain spike (2 min)
+- Ramp down (1 min)
+
+**What it tests**:
+- Chat history retrieval
+- Room settings management
+- Chat statistics
+- Authentication and authorization
+- Database read performance for chat data
+
+**Run**:
+```bash
+k6 run chat-http-test.js
 ```
 
 ## Environment Variables
