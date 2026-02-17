@@ -1,0 +1,108 @@
+global:
+  # Global settings
+  resolve_timeout: 5m
+  # SMTP settings (configure for email alerts)
+  # smtp_smarthost: 'smtp.example.com:587'
+  # smtp_from: 'alertmanager@streamvault.com'
+  # smtp_auth_username: 'alertmanager@streamvault.com'
+  # smtp_auth_password: 'password'
+
+# Route tree
+route:
+  # Default receiver
+  receiver: 'default'
+  # Group alerts by these labels
+  group_by: ['alertname', 'job', 'severity']
+  # How long to wait before sending a notification for a group
+  group_wait: 30s
+  # How long to wait before sending notifications about new alerts
+  group_interval: 5m
+  # How long to wait before resending a notification
+  repeat_interval: 4h
+
+  # Child routes for different severity levels
+  routes:
+    # Critical alerts - immediate notification
+    - match:
+        severity: critical
+      receiver: 'critical-alerts'
+      group_wait: 10s
+      repeat_interval: 1h
+
+    # Warning alerts
+    - match:
+        severity: warning
+      receiver: 'warning-alerts'
+      group_wait: 1m
+      repeat_interval: 4h
+
+    # Info alerts - less urgent
+    - match:
+        severity: info
+      receiver: 'info-alerts'
+      group_wait: 5m
+      repeat_interval: 12h
+
+# Inhibition rules - prevent alerts when other alerts are firing
+inhibit_rules:
+  # If a critical alert is firing, suppress warnings for the same service
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    equal: ['alertname', 'job']
+
+  # If service is down, suppress other alerts for that service
+  - source_match:
+      alertname: 'ServiceDown'
+    target_match_re:
+      alertname: '.*'
+    equal: ['job']
+
+# Receivers
+receivers:
+  # Default receiver - logs to console
+  - name: 'default'
+    webhook_configs:
+      - url: 'http://localhost:9999/webhook'
+        send_resolved: true
+    # Slack integration (uncomment and configure)
+    # slack_configs:
+    #   - api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+    #     channel: '#alerts'
+    #     username: 'Alertmanager'
+    #     send_resolved: true
+    #     title: '{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }} - {{ .GroupLabels.alertname }}'
+    #     text: >-
+    #       {{ range .Alerts }}
+    #       *Alert:* {{ .Annotations.summary }}
+    #       *Description:* {{ .Annotations.description }}
+    #       *Severity:* {{ .Labels.severity }}
+    #       {{ end }}
+
+  # Critical alerts receiver
+  - name: 'critical-alerts'
+    webhook_configs:
+      - url: 'http://localhost:9999/webhook/critical'
+        send_resolved: true
+    # PagerDuty integration (uncomment and configure)
+    # pagerduty_configs:
+    #   - service_key: 'YOUR_PAGERDUTY_SERVICE_KEY'
+    #     severity: 'critical'
+    #     description: '{{ .GroupLabels.alertname }}: {{ .Annotations.summary }}'
+
+  # Warning alerts receiver
+  - name: 'warning-alerts'
+    webhook_configs:
+      - url: 'http://localhost:9999/webhook/warning'
+        send_resolved: true
+
+  # Info alerts receiver
+  - name: 'info-alerts'
+    webhook_configs:
+      - url: 'http://localhost:9999/webhook/info'
+        send_resolved: true
+
+# Templates for notifications
+templates:
+  - '/etc/alertmanager/templates/*.tmpl'

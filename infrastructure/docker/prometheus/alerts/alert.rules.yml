@@ -1,0 +1,208 @@
+groups:
+  # Service Health Alerts
+  - name: service-health
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Service {{ $labels.job }} is down"
+          description: "{{ $labels.job }} has been down for more than 1 minute."
+
+      - alert: ServiceHighMemory
+        expr: process_resident_memory_bytes / 1024 / 1024 > 512
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage on {{ $labels.job }}"
+          description: "{{ $labels.job }} is using {{ $value | humanize }}MB of memory."
+
+      - alert: ServiceHighCPU
+        expr: rate(process_cpu_seconds_total[5m]) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on {{ $labels.job }}"
+          description: "{{ $labels.job }} CPU usage is {{ $value | humanize }}%."
+
+  # HTTP Alerts
+  - name: http-alerts
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_server_requests_total{status=~"5.."}[5m])) by (job)
+          /
+          sum(rate(http_server_requests_total[5m])) by (job)
+          > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High error rate on {{ $labels.job }}"
+          description: "Error rate is {{ $value | humanizePercentage }} on {{ $labels.job }}."
+
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.99, sum(rate(http_server_request_duration_seconds_bucket[5m])) by (le, job))
+          > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High latency on {{ $labels.job }}"
+          description: "99th percentile latency is {{ $value | humanizeDuration }} on {{ $labels.job }}."
+
+      - alert: HighRequestRate
+        expr: sum(rate(http_server_requests_total[1m])) by (job) > 1000
+        for: 5m
+        labels:
+          severity: info
+        annotations:
+          summary: "High request rate on {{ $labels.job }}"
+          description: "{{ $labels.job }} is receiving {{ $value | humanize }} requests per second."
+
+  # Database Alerts
+  - name: database-alerts
+    rules:
+      - alert: PostgreSQLDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL is down"
+          description: "PostgreSQL instance {{ $labels.instance }} is down."
+
+      - alert: PostgreSQLHighConnections
+        expr: pg_stat_activity_count > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High PostgreSQL connections"
+          description: "PostgreSQL has {{ $value }} active connections."
+
+      - alert: PostgreSQLReplicationLag
+        expr: pg_replication_lag_seconds > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL replication lag"
+          description: "Replication lag is {{ $value | humanizeDuration }}."
+
+      - alert: PostgreSQLDeadlocks
+        expr: increase(pg_stat_database_deadlocks[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL deadlocks detected"
+          description: "{{ $value }} deadlocks detected in the last 5 minutes."
+
+  # Redis Alerts
+  - name: redis-alerts
+    rules:
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis is down"
+          description: "Redis instance {{ $labels.instance }} is down."
+
+      - alert: RedisHighMemory
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis high memory usage"
+          description: "Redis memory usage is {{ $value | humanizePercentage }}."
+
+      - alert: RedisClusterDown
+        expr: redis_cluster_state == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis cluster is down"
+          description: "Redis cluster is not in OK state."
+
+      - alert: RedisTooManyConnections
+        expr: redis_connected_clients > 500
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Too many Redis connections"
+          description: "Redis has {{ $value }} connected clients."
+
+  # RabbitMQ Alerts
+  - name: rabbitmq-alerts
+    rules:
+      - alert: RabbitMQDown
+        expr: rabbitmq_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "RabbitMQ is down"
+          description: "RabbitMQ instance {{ $labels.instance }} is down."
+
+      - alert: RabbitMQQueueBuildup
+        expr: rabbitmq_queue_messages > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RabbitMQ queue buildup"
+          description: "Queue {{ $labels.queue }} has {{ $value }} messages."
+
+  # Application-specific Alerts
+  - name: application-alerts
+    rules:
+      - alert: HighLoginFailureRate
+        expr: |
+          sum(rate(login_attempts_total{status="failure"}[5m]))
+          /
+          sum(rate(login_attempts_total[5m]))
+          > 0.3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High login failure rate"
+          description: "Login failure rate is {{ $value | humanizePercentage }}."
+
+      - alert: NoActiveStreams
+        expr: active_streams == 0
+        for: 30m
+        labels:
+          severity: info
+        annotations:
+          summary: "No active streams"
+          description: "There have been no active streams for 30 minutes."
+
+      - alert: HighChatMessageVolume
+        expr: sum(rate(chat_messages_sent_total[5m])) > 500
+        for: 5m
+        labels:
+          severity: info
+        annotations:
+          summary: "High chat message volume"
+          description: "Chat is receiving {{ $value | humanize }} messages per second."
+
+      - alert: WebSocketConnectionSpike
+        expr: deriv(ws_active_connections[5m]) > 100
+        for: 2m
+        labels:
+          severity: info
+        annotations:
+          summary: "WebSocket connection spike"
+          description: "Rapid increase in WebSocket connections detected."
